@@ -292,6 +292,20 @@ select.btn{padding:0 6px}
   display:none;align-items:center;justify-content:center;font-size:30px;color:#7a4a0a;pointer-events:none}
 .drop-hint.on{display:flex}
 input[type=file]{display:none}
+/* modo "vendo o caderno de alguém" (só leitura) */
+.viewbar{display:none;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin:10px auto 0;max-width:100%;
+  background:#e7f0ff;border:2px solid #8fb3ec;border-radius:14px;padding:8px 14px;color:#1d3a6b;font-size:18px;
+  box-shadow:0 6px 18px rgba(0,0,0,.3);position:relative;z-index:80;text-align:center}
+.viewbar b{font-family:"Caveat",cursive;font-size:24px}
+.viewbar .ro{font-size:14px;background:var(--white);border-radius:999px;padding:2px 10px;border:1px solid #8fb3ec}
+body.viewing .toolbar{display:none}
+body.viewing .viewbar{display:flex}
+.share-code{font-family:ui-monospace,Menlo,monospace;font-size:30px;letter-spacing:.12em;background:var(--white);border:2px dashed var(--accent);
+  display:inline-block;padding:6px 16px;border-radius:10px;margin:4px 0 8px;user-select:all}
+.follow-list{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.follow-list .row{display:flex;gap:6px;align-items:center}
+.follow-list .row .btn:first-child{flex:1;justify-content:flex-start;min-width:0;overflow:hidden;text-overflow:ellipsis}
+
 /* selo que diz se este aparelho está na nuvem */
 .chip{font-size:15px;border-radius:999px;padding:0 12px}
 .chip.ok{background:#e3f6e5;border-color:#7cc68a;color:#1e5b2a}
@@ -384,6 +398,18 @@ input[type=file]{display:none}
     <span class="status" id="status">salvo ✓</span>
     <button class="btn chip wait" id="cloudChip" title="Este aparelho está na nuvem?">☁️ conectando…</button>
   </div>
+  <div class="grp">
+    <button class="btn" id="shareBtn" title="Deixar outras pessoas verem este caderno com um código">🤝 Compartilhar</button>
+    <button class="btn" id="watchBtn" title="Ver o caderno que alguém compartilhou com você">👀 Ver caderno</button>
+  </div>
+</div>
+
+<div class="viewbar" id="viewbar">
+  <span>👀 Você está vendo <b id="vbTitle">um caderno</b><span id="vbWho"></span></span>
+  <span class="ro">só leitura · atualiza sozinho</span>
+  <span id="vbStatus" style="font-size:14px"></span>
+  <select class="btn" id="vbJump" title="Ir para página"></select>
+  <button class="btn on" id="vbBack">← Voltar para o meu caderno</button>
 </div>
 
 <div class="stage" id="stage">
@@ -428,6 +454,24 @@ input[type=file]{display:none}
       <button class="btn" id="cmMerge" title="Trazer para cá páginas de uma cópia 💾 feita em outro aparelho">📥 Juntar uma cópia</button>
       <button class="btn on" id="cmClose">Entendi</button>
     </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="shareModal">
+  <div class="modal">
+    <h3>🤝 Compartilhar meu caderno</h3>
+    <div id="smBody"></div>
+    <div class="acts" id="smActs"></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="watchModal">
+  <div class="modal">
+    <h3>👀 Ver o caderno de alguém</h3>
+    <p>Digite o código que a pessoa te passou:</p>
+    <div class="linkbox"><input id="wmCode" placeholder="Ex.: ABCDE-FGH23" autocomplete="off" autocapitalize="characters"><button class="btn on" id="wmGo">Abrir</button></div>
+    <div id="wmList"></div>
+    <div class="acts"><button class="btn" id="wmClose">Fechar</button></div>
   </div>
 </div>
 
@@ -551,7 +595,7 @@ function askConfirm(msg) {
     $('#askYes').onclick = () => done(true); $('#askNo').onclick = () => done(false);
   });
 }
-function curPage() { return state.current >= 0 ? state.pages[state.current] : null; }
+function curPage() { return !viewing && state.current >= 0 ? state.pages[state.current] : null; }
 function needPage() {
   if (curPage()) return true;
   toast('Abra o caderno primeiro: clique na seta › do lado direito');
@@ -562,16 +606,38 @@ function spot(w = 120) {
   return { x: Math.round(110 + Math.random() * (360 - w / 2)), y: Math.round(140 + Math.random() * 420) };
 }
 
+/* o que está na tela: o meu caderno, ou o caderno que alguém compartilhou comigo */
+let viewing = null;
+function SRC() { return viewing || state; }
+/* limpa o conteúdo vindo do caderno de outra pessoa: sem scripts, sem links perigosos */
+function cleanHtml(html) {
+  const t = document.createElement('template');
+  t.innerHTML = String(html || '');
+  t.content.querySelectorAll('script,style,iframe,object,embed,link,meta,form,input,button,textarea,select,svg,math,base').forEach(n => n.remove());
+  t.content.querySelectorAll('*').forEach(el => {
+    [...el.attributes].forEach(a => {
+      const n = a.name.toLowerCase();
+      if (n.startsWith('on') || n === 'contenteditable' || n === 'srcdoc') el.removeAttribute(a.name);
+      else if ((n === 'href' || n === 'src' || n.endsWith(':href')) && !/^https?:\/\//i.test(a.value)) el.removeAttribute(a.name);
+    });
+    if (el.tagName === 'A') { el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener'); }
+  });
+  return t.innerHTML;
+}
+function safeUrl(u) { return /^https?:\/\//i.test(u || '') ? u : ''; }
+function safeImg(u) { return /^(data:image\/|\/_blob\/|https:\/\/)/i.test(u || '') ? u : ''; }
+
 /* ---------- capa ---------- */
 function buildCover(interactive) {
+  const S = SRC();
   const c = document.createElement('div');
   c.className = 'cover';
-  c.style.setProperty('--cover', state.coverColor);
+  c.style.setProperty('--cover', /^#[0-9a-f]{3,8}$/i.test(S.coverColor || '') ? S.coverColor : '#2f5d50');
   c.innerHTML = `
     <div class="band"></div>
     <div class="label">
-      <div class="ctitle" ${interactive ? 'contenteditable spellcheck="false"' : ''}>${escapeHtml(state.title)}</div>
-      <div class="csub" ${interactive ? 'contenteditable spellcheck="false"' : ''}>${escapeHtml(state.subtitle)}</div>
+      <div class="ctitle" ${interactive ? 'contenteditable spellcheck="false"' : ''}>${escapeHtml(S.title)}</div>
+      <div class="csub" ${interactive ? 'contenteditable spellcheck="false"' : ''}>${escapeHtml(S.subtitle)}</div>
     </div>
     <div class="hint">clique na seta › para abrir</div>`;
   if (interactive) {
@@ -597,7 +663,7 @@ function applyPageType(text, p) {
   text.style.lineHeight = sz > 32 ? '64px' : '32px';
 }
 function buildPage(idx, interactive) {
-  const p = state.pages[idx];
+  const p = SRC().pages[idx];
   const el = document.createElement('div');
   el.className = 'page' + (p.paper === 'kraft' ? ' kraft-bg' : '');
   el.innerHTML = `
@@ -606,12 +672,12 @@ function buildPage(idx, interactive) {
       <input class="ptitle" placeholder="Título…" value="${escapeHtml(p.title || '')}" ${interactive ? '' : 'disabled'}>
       <input class="pdate" value="${escapeHtml(p.date || '')}" ${interactive ? '' : 'disabled'}>
     </div>
-    <div class="text" data-ph="Escreva aqui… (cole links e imagens com Ctrl+V)" ${interactive ? 'contenteditable spellcheck="true"' : ''}>${p.html}</div>
+    <div class="text" data-ph="Escreva aqui… (cole links e imagens com Ctrl+V)" ${interactive ? 'contenteditable spellcheck="true"' : ''}>${viewing ? cleanHtml(p.html) : p.html}</div>
     <div class="layer"></div>
     <div class="page-foot">${idx + 1}</div>`;
   applyPageType(el.querySelector('.text'), p);
   const layer = el.querySelector('.layer');
-  p.items.forEach(it => layer.appendChild(buildItem(it, interactive)));
+  (p.items || []).forEach(it => layer.appendChild(buildItem(it, interactive)));
   if (interactive) wirePage(el, p);
   return el;
 }
@@ -624,7 +690,7 @@ function buildItem(it, interactive) {
   el.dataset.id = it.id;
   if (it.type === 'img') {
     if (it.clean) el.classList.add('clean');
-    el.innerHTML = `<div class="photo"><img src="${escapeHtml(Cloud.imgSrc(it.src))}" alt=""></div><div class="tape"></div>
+    el.innerHTML = `<div class="photo"><img src="${escapeHtml(safeImg(Cloud.imgSrc(it.src)))}" alt=""></div><div class="tape"></div>
       <div class="cap" ${interactive ? 'contenteditable' : ''}>${escapeHtml(it.cap || '')}</div>`;
   } else if (it.type === 'sticker') {
     if (it.word) el.innerHTML = `<span class="word" style="background:${escapeHtml(it.bg)}">${escapeHtml(it.word)}</span>`;
@@ -634,14 +700,14 @@ function buildItem(it, interactive) {
       <div class="grab"></div>
       ${it.url && isYt(it.url) ? '<span class="yt">▶ YouTube</span>' : ''}
       <div class="ntext" ${interactive ? 'contenteditable spellcheck="true"' : ''}>${escapeHtml(it.text || '')}</div>
-      ${it.url ? `<a class="nlink" href="${escapeHtml(it.url)}" target="_blank" rel="noopener">${escapeHtml(hostOf(it.url))} ↗</a>` : ''}
+      ${safeUrl(it.url) ? `<a class="nlink" href="${escapeHtml(it.url)}" target="_blank" rel="noopener">${escapeHtml(hostOf(it.url))} ↗</a>` : ''}
     </div>`;
   } else if (it.type === 'link') {
     el.innerHTML = `<div class="card">
       ${isYt(it.url) ? '<span class="yt">▶ YouTube</span>' : ''}
       <div class="lbl">${escapeHtml(it.label || hostOf(it.url))}</div>
       <div class="url">${escapeHtml(it.url)}</div>
-      <a class="open" href="${escapeHtml(it.url)}" target="_blank" rel="noopener">abrir link ↗</a></div>`;
+      ${safeUrl(it.url) ? `<a class="open" href="${escapeHtml(it.url)}" target="_blank" rel="noopener">abrir link ↗</a>` : ''}</div>`;
   }
   applyGeom(el, it);
   if (interactive) {
@@ -951,23 +1017,28 @@ $('#checkBtn').onclick = () => {
 /* ---------- render e virar página ---------- */
 let animating = false;
 function render() {
+  const S = SRC();
+  if (S.current >= S.pages.length) S.current = S.pages.length - 1;
   const v = $('#view'); v.innerHTML = '';
-  v.appendChild(buildView(state.current, true));
+  v.appendChild(buildView(S.current, !viewing));
   savedRange = null;
-  $('#prev').style.visibility = state.current < 0 ? 'hidden' : 'visible';
-  const last = state.current >= state.pages.length - 1;
+  $('#prev').style.visibility = S.current < 0 ? 'hidden' : 'visible';
+  const last = S.current >= S.pages.length - 1;
+  $('#next').style.visibility = viewing && last ? 'hidden' : 'visible';
   $('#next').title = last ? 'Nova página (Alt+→)' : 'Próxima página (Alt+→)';
   $('#next').textContent = last ? '＋' : '›';
-  $('#spiral').style.display = state.current < 0 ? 'none' : 'flex';
+  $('#spiral').style.display = S.current < 0 ? 'none' : 'flex';
   const p = curPage();
   $('#paperSel').value = p ? p.paper : 'lined';
   refreshJump();
 }
 function refreshJump() {
-  const j = $('#jump');
-  j.innerHTML = `<option value="-1">Capa</option>` + state.pages.map((p, i) =>
-    `<option value="${i}">Pág. ${i + 1}${p.title ? ' – ' + escapeHtml(p.title.slice(0, 18)) : ''}</option>`).join('');
-  j.value = state.current;
+  const S = SRC();
+  const html = `<option value="-1">Capa</option>` + S.pages.map((p, i) =>
+    `<option value="${i}">Pág. ${i + 1}${p.title ? ' – ' + escapeHtml(String(p.title).slice(0, 18)) : ''}</option>`).join('');
+  const j = viewing ? $('#vbJump') : $('#jump');
+  j.innerHTML = html;
+  j.value = S.current;
 }
 function makeFlipper(frontEl) {
   const f = document.createElement('div'); f.className = 'flipper';
@@ -979,16 +1050,17 @@ function makeFlipper(frontEl) {
   return { f, shade };
 }
 function goTo(idx) {
-  if (animating || idx === state.current || idx < -1) return;
-  if (idx >= state.pages.length) state.pages.push(newPage());
-  const from = state.current, forward = idx > from;
+  const S = SRC();
+  if (animating || idx === S.current || idx < -1) return;
+  if (idx >= S.pages.length) { if (viewing) return; state.pages.push(newPage()); }
+  const from = S.current, forward = idx > from;
   animating = true;
   const book = $('#book');
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const dur = reduce ? 1 : 650, ease = 'cubic-bezier(.45,.05,.35,1)';
   if (forward) {
     const { f, shade } = makeFlipper(buildView(from, false));
-    state.current = idx; render();
+    S.current = idx; render();
     book.appendChild(f);
     f.animate([{ transform: 'rotateY(0deg)' }, { transform: 'rotateY(-180deg)' }], { duration: dur, easing: ease });
     shade.animate([{ opacity: 0 }, { opacity: 1 }], { duration: dur / 2, easing: 'ease-in' });
@@ -999,10 +1071,10 @@ function goTo(idx) {
     f.style.transform = 'rotateY(-180deg)';
     f.animate([{ transform: 'rotateY(-180deg)' }, { transform: 'rotateY(0deg)' }], { duration: dur, easing: ease });
     shade.animate([{ opacity: 1 }, { opacity: 0 }], { duration: dur, easing: 'ease-out' });
-    setTimeout(() => { state.current = idx; render(); f.remove(); animating = false; }, dur);
+    setTimeout(() => { S.current = idx; render(); f.remove(); animating = false; }, dur);
   }
   playFlipSound();
-  save(false);
+  if (!viewing) save(false);
 }
 let actx = null;
 function playFlipSound() {
@@ -1055,7 +1127,7 @@ book.addEventListener('dragover', e => { e.preventDefault(); $('#dropHint').clas
 book.addEventListener('dragleave', e => { if (!book.contains(e.relatedTarget)) $('#dropHint').classList.remove('on'); });
 book.addEventListener('drop', e => {
   e.preventDefault(); $('#dropHint').classList.remove('on');
-  if (!needPage()) return;
+  if (viewing || !needPage()) return;
   const r = book.getBoundingClientRect();
   const x = Math.round((e.clientX - r.left) / scale), y = Math.round((e.clientY - r.top) / scale);
   const st = e.dataTransfer.getData('text/x-sticker');
@@ -1150,8 +1222,8 @@ $('#closeDrawer').onclick = closeDrawer;
 renderStickers();
 
 /* ---------- páginas ---------- */
-$('#prev').onclick = () => goTo(state.current - 1);
-$('#next').onclick = () => goTo(state.current + 1);
+$('#prev').onclick = () => goTo(SRC().current - 1);
+$('#next').onclick = () => goTo(SRC().current + 1);
 $('#addPage').onclick = () => {
   const at = Math.max(state.current + 1, 0);
   state.pages.splice(at, 0, newPage());
@@ -1170,11 +1242,11 @@ $('#paperSel').onchange = e => { const p = curPage(); if (!p) return; p.paper = 
 $('#jump').onchange = e => goTo(+e.target.value);
 
 document.addEventListener('keydown', e => {
-  if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goTo(state.current + 1); }
-  if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goTo(state.current - 1); }
+  if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goTo(SRC().current + 1); }
+  if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goTo(SRC().current - 1); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); toast('Salvo ✓'); }
   if (e.key === 'Escape') {
-    closeDrawer(); $('#cloudModal').classList.remove('open'); $('#linkModal').classList.remove('open'); closeMenus(); selectItem(null);
+    closeDrawer(); $('#cloudModal').classList.remove('open'); $('#shareModal').classList.remove('open'); $('#watchModal').classList.remove('open'); $('#linkModal').classList.remove('open'); closeMenus(); selectItem(null);
     if (marker) { setMarker(null); toast('Marca-texto desligado'); }
   }
   if (e.key === 'Delete' && (document.activeElement === document.body || !document.activeElement)) {
@@ -1255,7 +1327,8 @@ const Cloud = {
   imgSrc(src) { return src && src.startsWith('ref:') ? (this.imgCache[src.slice(4)] || '') : src; },
   metaOf(s) {
     return { title: s.title, subtitle: s.subtitle, coverColor: s.coverColor, order: s.pages.map(p => p.id),
-      current: s.current, updatedAt: s.updatedAt || 0, deleted: (s.deleted || []).slice(-500) };
+      current: s.current, updatedAt: s.updatedAt || 0, deleted: (s.deleted || []).slice(-500),
+      share: s.share || null, following: s.following || [] };
   },
   mode: 'wait',
   code() {
@@ -1317,6 +1390,8 @@ const Cloud = {
         claude.use('db'), claude.use('user'), claude.use('assets'), claude.use('downloads')]);
       this.assets = assets; this.downloads = downloads;
       if (!db || !user) { this.offline(); return; }
+      this.user = user;
+      try { this.isOwner = !!(await user.isOwner()); } catch { this.isOwner = false; }
       this.uid = await user.id();
       if (!this.uid) { this.offline(); return; }
       this.db = db;
@@ -1364,7 +1439,11 @@ const Cloud = {
       if (it.type === 'img' && it.src && it.src.startsWith('ref:') && this.imgCache[it.src.slice(4)]) { it.src = this.imgCache[it.src.slice(4)]; resolved = true; }
     }));
     const before = JSON.stringify(state);
-    if (cloudNewer) { state.title = meta.title; state.subtitle = meta.subtitle; state.coverColor = meta.coverColor; }
+    if (cloudNewer) {
+      state.title = meta.title; state.subtitle = meta.subtitle; state.coverColor = meta.coverColor;
+      if (meta.share !== undefined) state.share = meta.share;
+      if (meta.following) state.following = meta.following;
+    }
     state.pages = pages.length ? pages : [newPage()];
     state.deleted = [...deleted];
     state.current = Math.min(cloudNewer ? (meta.current ?? -1) : state.current, state.pages.length - 1);
@@ -1448,7 +1527,11 @@ const Cloud = {
           });
           if (!state.pages.length) state.pages.push(newPage());
           if (curId) { const ni = state.pages.findIndex(p => p.id === curId); state.current = ni >= 0 ? ni : Math.min(state.current, state.pages.length - 1); }
-          if ((v.updatedAt || 0) > (state.updatedAt || 0)) { state.title = v.title; state.subtitle = v.subtitle; state.coverColor = v.coverColor; }
+          if ((v.updatedAt || 0) > (state.updatedAt || 0)) {
+            state.title = v.title; state.subtitle = v.subtitle; state.coverColor = v.coverColor;
+            if (v.share !== undefined) state.share = v.share;
+            if (v.following) state.following = v.following;
+          }
           changed = true;
           if (before !== state.pages.length || state.current < 0) currentChanged = true;
         }
@@ -1514,6 +1597,7 @@ const Cloud = {
         const k = 'p_' + id;
         if (k in this.synced) { await this.col().doc(k).delete(); delete this.synced[k]; }
       }
+      await Share.flush();
       $('#status').textContent = 'salvo ☁️✓';
     } catch (e) {
       console.warn(e);
@@ -1539,6 +1623,227 @@ const Cloud = {
   }
 };
 
+/* ---------- compartilhar ----------
+   Quem compartilha: as páginas são copiadas para shares/<código>/p/…, que só a dona do caderno
+   pode escrever. Quem tem o código lê essa cópia, ao vivo, e nunca vê o caderno particular. */
+const SHARE_ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const Share = {
+  synced: {}, loadedFor: null, unsub: null, poll: null,
+  newToken() {
+    const a = new Uint32Array(10); crypto.getRandomValues(a);
+    return [...a].map(n => SHARE_ALPHA[n % 32]).join('');
+  },
+  pretty(t) { return t ? t.slice(0, 5) + '-' + t.slice(5) : ''; },
+  norm(code) { return String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); },
+  link(t) { return ARTIFACT_URL + '#ver-' + t; },
+  col(t) { return Cloud.db.collection('shares/' + t + '/p'); },
+  on() { return !!(state.share && state.share.on && state.share.token); },
+
+  /* ---- lado de quem compartilha ---- */
+  async put(k, v) {
+    const j = JSON.stringify(v);
+    if (this.synced[k] === j || j.length > 250000) return;
+    await this.col(state.share.token).doc(k).set(JSON.parse(j));
+    this.synced[k] = j;
+  },
+  async flush() {
+    if (!this.on() || !Cloud.ready || !Cloud.isOwner) return;
+    const t = state.share.token;
+    if (this.loadedFor !== t) {
+      this.synced = {};
+      try { (await this.col(t).get()).docs.forEach(d => this.synced[d.id] = JSON.stringify(d.data())); } catch {}
+      this.loadedFor = t;
+    }
+    const keep = new Set(['meta']);
+    for (const p of state.pages) {
+      const copy = JSON.parse(JSON.stringify(p));
+      for (const it of copy.items || []) {
+        if (it.type !== 'img' || !it.src) continue;
+        let k = null, src = null;
+        if (it.src.startsWith('data:')) { k = 'i_' + it.id; src = it.src; }
+        else if (it.src.startsWith('ref:')) { k = it.src.slice(4); src = Cloud.imgCache[k]; }
+        if (k && src) { await this.put(k, { src }); keep.add(k); it.src = 'ref:' + k; }
+      }
+      keep.add('p_' + p.id);
+      await this.put('p_' + p.id, copy);
+    }
+    await this.put('meta', { title: state.title, subtitle: state.subtitle, coverColor: state.coverColor,
+      order: state.pages.map(p => p.id), name: state.share.name || '', updatedAt: state.updatedAt || 0 });
+    // o que você apagou some também para quem está vendo
+    for (const k of Object.keys(this.synced)) {
+      if (!keep.has(k)) { await this.col(t).doc(k).delete(); delete this.synced[k]; }
+    }
+  },
+  async start(name) {
+    state.share = { on: true, token: this.newToken(), name: (name || '').trim().slice(0, 40) };
+    save(false);
+    await Cloud.flush();
+  },
+  async stop() {
+    const t = state.share && state.share.token;
+    state.share = { on: false, token: null, name: (state.share && state.share.name) || '' };
+    save(false);
+    if (t && Cloud.ready) {
+      try { for (const d of (await this.col(t).get()).docs) await this.col(t).doc(d.id).delete(); } catch (e) { console.warn(e); }
+    }
+    this.synced = {}; this.loadedFor = null;
+    await Cloud.flush();
+  },
+  openPanel() {
+    const body = $('#smBody'), acts = $('#smActs');
+    if (!Cloud.ready) {
+      body.innerHTML = `<p>Para compartilhar, este aparelho precisa estar na nuvem (selo verde ☁️). Abra o caderno pelo link do Claude, na sua conta.</p>`;
+      acts.innerHTML = `<button class="btn on" id="smOk">Entendi</button>`;
+    } else if (!Cloud.isOwner) {
+      body.innerHTML = `<p>Só a dona deste caderno pode compartilhar. Se alguém te passou um código, use <b>👀 Ver caderno</b>.</p>`;
+      acts.innerHTML = `<button class="btn on" id="smOk">Entendi</button>`;
+    } else if (!this.on()) {
+      body.innerHTML = `<p>Você ganha um <b>código</b> para passar para quem quiser. Quem tiver o código vê o seu caderno <b>ao vivo</b>: tudo o que você escrever, colar ou apagar aparece lá em segundos.</p>
+        <p>A pessoa <b>só vê</b>, não consegue mudar nada. Ela precisa estar entrada numa conta do Claude.</p>
+        <label for="smName">Seu nome (aparece para quem vê)</label>
+        <input id="smName" maxlength="40" value="${escapeHtml((state.share && state.share.name) || '')}" placeholder="Ex.: Tati">`;
+      acts.innerHTML = `<button class="btn" id="smOk">Agora não</button><button class="btn on" id="smStart">🤝 Criar código</button>`;
+    } else {
+      const t = state.share.token;
+      body.innerHTML = `<p>Seu caderno está sendo compartilhado. Passe este código:</p>
+        <div class="share-code">${this.pretty(t)}</div>
+        <p>Ou mande o link direto, que já abre o seu caderno:</p>
+        <div class="linkbox"><input id="smLink" readonly value="${escapeHtml(this.link(t))}"><button class="btn" id="smCopy">Copiar</button></div>
+        <p style="margin-top:10px">Quem tiver o código vê tudo, ao vivo, sem poder mudar. Para tirar o acesso de todo mundo, pare de compartilhar ou troque o código.</p>`;
+      acts.innerHTML = `<button class="btn" id="smStop">⛔ Parar de compartilhar</button><button class="btn" id="smNew">🔁 Trocar código</button><button class="btn on" id="smOk">Pronto</button>`;
+    }
+    const close = () => $('#shareModal').classList.remove('open');
+    const on = (id, fn) => { const b = document.getElementById(id); if (b) b.onclick = fn; };
+    on('smOk', close);
+    on('smStart', async () => { await this.start($('#smName').value); toast('Código criado 🤝'); this.openPanel(); });
+    on('smCopy', async () => {
+      try { await navigator.clipboard.writeText(this.link(state.share.token)); toast('Link copiado'); }
+      catch { const i = $('#smLink'); i.focus(); i.select(); toast('Selecionei o link: copie com Ctrl+C'); }
+    });
+    on('smStop', async () => {
+      if (!await askConfirm('Parar de compartilhar? Quem tem o código deixa de ver o caderno.')) return this.openPanel();
+      await this.stop(); toast('Compartilhamento desligado'); this.openPanel();
+    });
+    on('smNew', async () => {
+      if (!await askConfirm('Trocar o código? O código antigo para de funcionar para todo mundo.')) return this.openPanel();
+      const name = state.share.name; await this.stop(); await this.start(name); toast('Código novo criado'); this.openPanel();
+    });
+    $('#shareModal').classList.add('open');
+  },
+
+  /* ---- lado de quem vê ---- */
+  docs: {},
+  async open(code) {
+    const t = this.norm(code);
+    if (t.length !== 10) { toast('Esse código não parece certo. Ele tem 10 letras e números, ex.: ABCDE-FGH23'); return false; }
+    if (!Cloud.db) {
+      toast(Cloud.mode === 'file' ? 'Para ver cadernos compartilhados, abra pelo link do Claude.' : 'Entre na sua conta do Claude para ver cadernos compartilhados.', 6000);
+      return false;
+    }
+    let snap;
+    try { snap = await this.col(t).get(); } catch (e) { toast('Não consegui abrir agora. Tente de novo em instantes.'); return false; }
+    const docs = {}; snap.docs.forEach(d => docs[d.id] = JSON.parse(JSON.stringify(d.data())));
+    if (!docs.meta) { toast('Não achei nenhum caderno com esse código. Confira o código ou peça um novo para a pessoa.', 6000); return false; }
+    this.leave(true);
+    this.docs = docs;
+    viewing = { token: t, current: -1, pages: [], title: '', subtitle: '', coverColor: '#2f5d50', name: '' };
+    this.rebuild();
+    document.body.classList.add('viewing');
+    $('#watchModal').classList.remove('open'); $('#shareModal').classList.remove('open'); closeDrawer();
+    if (location.hash !== '#ver-' + t) location.hash = 'ver-' + t;
+    // guarda na sua lista
+    const f = (state.following || []).filter(x => x.code !== t);
+    f.unshift({ code: t, title: viewing.title, name: viewing.name });
+    state.following = f.slice(0, 20); save(false);
+    render(); fit();
+    // ao vivo + reforço a cada 10 s
+    try {
+      this.unsub = this.col(t).onSnapshot(sn => {
+        sn.docChanges().forEach(ch => {
+          if (ch.type === 'removed') delete this.docs[ch.doc.id];
+          else this.docs[ch.doc.id] = JSON.parse(JSON.stringify(ch.doc.data()));
+        });
+        this.changed();
+      }, () => {});
+    } catch {}
+    this.poll = setInterval(() => this.refresh(), 10000);
+    return true;
+  },
+  async refresh() {
+    if (!viewing || document.visibilityState !== 'visible') return;
+    try {
+      const snap = await this.col(viewing.token).get();
+      const docs = {}; snap.docs.forEach(d => docs[d.id] = JSON.parse(JSON.stringify(d.data())));
+      if (JSON.stringify(docs) === JSON.stringify(this.docs)) return;
+      this.docs = docs; this.changed();
+    } catch {}
+  },
+  changed() {
+    if (!viewing) return;
+    if (!this.docs.meta) { toast('A pessoa parou de compartilhar este caderno.', 6000); this.leave(); return; }
+    const curId = viewing.current >= 0 && viewing.pages[viewing.current] ? viewing.pages[viewing.current].id : null;
+    this.rebuild();
+    if (curId) { const i = viewing.pages.findIndex(p => p.id === curId); viewing.current = i >= 0 ? i : Math.min(viewing.current, viewing.pages.length - 1); }
+    if (!animating) render();
+  },
+  rebuild() {
+    const m = this.docs.meta || {};
+    const pages = (m.order || []).map(id => this.docs['p_' + id]).filter(Boolean).map(p => {
+      const copy = JSON.parse(JSON.stringify(p));
+      copy.items = (copy.items || []).map(it => {
+        if (it.type === 'img' && typeof it.src === 'string' && it.src.startsWith('ref:')) {
+          const d = this.docs[it.src.slice(4)]; it.src = d ? d.src : '';
+        }
+        return it;
+      });
+      return copy;
+    });
+    Object.assign(viewing, { title: m.title || 'Caderno', subtitle: m.subtitle || '', coverColor: m.coverColor || '#2f5d50', name: m.name || '', pages });
+    $('#vbTitle').textContent = viewing.title;
+    $('#vbWho').textContent = viewing.name ? ' de ' + viewing.name : '';
+    $('#vbStatus').textContent = 'atualizado ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const f = (state.following || []).find(x => x.code === viewing.token);
+    if (f && (f.title !== viewing.title || f.name !== viewing.name)) { f.title = viewing.title; f.name = viewing.name; save(false); }
+  },
+  leave(silent) {
+    if (this.unsub) { try { this.unsub(); } catch {} this.unsub = null; }
+    clearInterval(this.poll); this.poll = null;
+    if (!viewing) return;
+    viewing = null;
+    document.body.classList.remove('viewing');
+    if (!silent) {
+      if (location.hash.startsWith('#ver-')) location.hash = '';
+      render(); fit();
+    }
+  },
+  fromHash() {
+    const m = location.hash.match(/^#ver-([A-Za-z0-9-]+)$/);
+    if (m) { if (!viewing || viewing.token !== this.norm(m[1])) this.open(m[1]); }
+    else if (viewing) this.leave();
+  },
+  openWatch() {
+    const list = (state.following || []);
+    $('#wmList').innerHTML = list.length ? `<p style="margin-top:12px">Cadernos que você já abriu:</p><div class="follow-list">${list.map(f =>
+      `<div class="row"><button class="btn" data-open="${escapeHtml(f.code)}">📒 ${escapeHtml(f.title || 'Caderno')}${f.name ? ' · ' + escapeHtml(f.name) : ''}</button>
+       <button class="btn" data-forget="${escapeHtml(f.code)}" title="Tirar da lista">✕</button></div>`).join('')}</div>` : '';
+    $('#wmCode').value = '';
+    $('#watchModal').classList.add('open');
+    setTimeout(() => $('#wmCode').focus(), 50);
+  }
+};
+$('#shareBtn').onclick = () => Share.openPanel();
+$('#watchBtn').onclick = () => Share.openWatch();
+$('#wmClose').onclick = () => $('#watchModal').classList.remove('open');
+$('#wmGo').onclick = () => Share.open($('#wmCode').value);
+$('#wmCode').addEventListener('keydown', e => { if (e.key === 'Enter') Share.open($('#wmCode').value); });
+$('#wmList').addEventListener('click', e => {
+  const o = e.target.closest('[data-open]'), f = e.target.closest('[data-forget]');
+  if (o) Share.open(o.dataset.open);
+  if (f) { state.following = (state.following || []).filter(x => x.code !== f.dataset.forget); save(false); Share.openWatch(); }
+});
+$('#vbBack').onclick = () => Share.leave();
+$('#vbJump').onchange = e => goTo(+e.target.value);
+
 /* ---------- iniciar ---------- */
 (async () => {
   let hasLocal = false;
@@ -1553,8 +1858,10 @@ const Cloud = {
   document.title = state.title || 'Meu Caderno';
   unlockPages();
   fit(); render();
-  Cloud.start(hasLocal);
+  await Cloud.start(hasLocal);
+  Share.fromHash();
 })();
+window.addEventListener('hashchange', () => Share.fromHash());
 </script>
 </body>
 </html>
