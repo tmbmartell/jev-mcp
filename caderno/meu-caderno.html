@@ -323,18 +323,50 @@ body.viewing .viewbar{display:flex}
   .drawer .grid button.wordbtn{grid-column:span 3}
 }
 @media (prefers-reduced-motion: reduce){ .drawer{transition:none} }
+/* ---------- barra lateral (telas largas) ---------- */
+.tb-head{display:none}
+.tb-hide-btn .ic-side{display:none}
+#tbShow{display:none;position:fixed;top:10px;left:max(12px, env(safe-area-inset-left, 0px));z-index:85;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+body.tb-hide .toolbar{display:none}
+body.tb-hide:not(.viewing) #tbShow{display:inline-flex}
+@media (min-width: 900px){
+  body{flex-direction:row;align-items:stretch}
+  .toolbar,.viewbar{
+    flex:none;width:236px;margin:12px 0;max-height:calc(100% - 24px);align-self:center;
+    flex-direction:column;flex-wrap:nowrap;align-items:stretch;justify-content:flex-start;gap:0;
+    padding:6px 10px 10px;overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;
+  }
+  .toolbar .grp{justify-content:flex-start;border-right:0;border-bottom:1px dashed #d8c8b0;padding:8px 2px;gap:5px}
+  .toolbar .grp:last-child{border-bottom:0}
+  .toolbar .grp[data-t]::before{content:attr(data-t);flex-basis:100%;font-size:13px;letter-spacing:.06em;text-transform:uppercase;opacity:.6;margin-bottom:1px}
+  .toolbar .menu{position:static;flex-basis:100%;box-shadow:none;margin-top:2px}
+  .toolbar #fontBtn,.toolbar #sizeBtn{flex:1}
+  .toolbar #jump,.toolbar #paperSel{flex:1 1 100%;min-width:0;max-width:100%}
+  .toolbar .status{min-width:0;flex:1;text-align:left}
+  .tb-head{display:flex;align-items:center;justify-content:space-between;padding:4px 2px 6px;border-bottom:1px dashed #d8c8b0;
+    font-family:"Caveat",cursive;font-size:24px}
+  .tb-hide-btn .ic-top{display:none}
+  .tb-hide-btn .ic-side{display:inline}
+  .viewbar{flex-direction:column;justify-content:center;padding:14px}
+  .viewbar #vbJump,.viewbar #vbBack{width:100%;white-space:normal;height:auto;min-height:34px}
+}
+@media (max-width: 899px){
+  .tb-hide-btn{order:99}
+}
 </style>
 </head>
 <body>
 
+<button class="btn" id="tbShow" title="Mostrar as ferramentas">🛠️ Ferramentas</button>
 <div class="toolbar" id="toolbar">
-  <div class="grp">
+  <div class="tb-head"><span>✏️ Ferramentas</span></div>
+  <div class="grp" data-t="Texto">
     <button class="btn" data-cmd="bold" title="Negrito (Ctrl+B)"><b>N</b></button>
     <button class="btn" data-cmd="italic" title="Itálico (Ctrl+I)"><i>I</i></button>
     <button class="btn" data-cmd="underline" title="Sublinhado (Ctrl+U)"><u>S</u></button>
     <button class="btn" data-cmd="strikeThrough" title="Riscado"><s>R</s></button>
   </div>
-  <div class="grp">
+  <div class="grp" data-t="Letra">
     <button class="btn" id="fontBtn" data-menu="fontMenu" title="Tipo de letra">Letra ▾</button>
     <div class="menu" id="fontMenu">
       <div class="hint">Com texto selecionado: muda só ele.<br>Sem seleção: muda a página toda.</div>
@@ -353,14 +385,14 @@ body.viewing .viewbar{display:flex}
       <button data-size="42" style="font-size:36px">Título</button>
     </div>
   </div>
-  <div class="grp" title="Cor da caneta">
+  <div class="grp" data-t="Caneta" title="Cor da caneta">
     <span class="swatch" tabindex="0" data-ink="#1f3a8a" style="background:#1f3a8a" title="Caneta azul"></span>
     <span class="swatch" tabindex="0" data-ink="#1a1a1a" style="background:#1a1a1a" title="Caneta preta"></span>
     <span class="swatch" tabindex="0" data-ink="#c0392b" style="background:#c0392b" title="Caneta vermelha"></span>
     <span class="swatch" tabindex="0" data-ink="#1e8449" style="background:#1e8449" title="Caneta verde"></span>
     <span class="swatch" tabindex="0" data-ink="#8e44ad" style="background:#8e44ad" title="Caneta roxa"></span>
   </div>
-  <div class="grp">
+  <div class="grp" data-t="Marca-texto">
     <span style="font-size:15px">🖍️</span>
     <span class="swatch" tabindex="0" data-hl="#fff176" style="background:#fff176" title="Marca-texto amarelo"></span>
     <span class="swatch" tabindex="0" data-hl="#a5f3a1" style="background:#a5f3a1" title="Marca-texto verde"></span>
@@ -368,18 +400,18 @@ body.viewing .viewbar{display:flex}
     <span class="swatch" tabindex="0" data-hl="#9be7ff" style="background:#9be7ff" title="Marca-texto azul"></span>
     <span class="swatch" tabindex="0" data-hl="erase" title="Apagar marca-texto" style="background:linear-gradient(135deg,#fff 45%,#c0392b 45% 55%,#fff 55%)"></span>
   </div>
-  <div class="grp">
+  <div class="grp" data-t="Listas">
     <button class="btn" data-cmd="insertUnorderedList" title="Lista">•</button>
     <button class="btn" data-cmd="insertOrderedList" title="Lista numerada">1.</button>
     <button class="btn" id="checkBtn" title="Caixinha de tarefa">☐</button>
   </div>
-  <div class="grp">
+  <div class="grp" data-t="Colar na página">
     <button class="btn" id="noteBtn" title="Colar um lembrete (post-it)">📝 Lembrete</button>
     <button class="btn" id="linkBtn" title="Colar link">🔗 Link</button>
     <button class="btn" id="imgBtn" title="Inserir imagem">🖼️ Imagem</button>
     <button class="btn" id="stickBtn" title="Figurinhas">⭐ Figurinhas</button>
   </div>
-  <div class="grp">
+  <div class="grp" data-t="Folha">
     <select class="btn" id="paperSel" title="Tipo de folha">
       <option value="lined">Pautada</option>
       <option value="grid">Quadriculada</option>
@@ -390,7 +422,7 @@ body.viewing .viewbar{display:flex}
     <button class="btn" id="addPage" title="Nova página">＋ Página</button>
     <button class="btn" id="delPage" title="Arrancar esta página">🗑️</button>
   </div>
-  <div class="grp">
+  <div class="grp" data-t="Páginas e nuvem">
     <select class="btn" id="jump" title="Ir para página"></select>
     <button class="btn" id="syncBtn" title="Buscar atualizações dos outros aparelhos agora">🔄</button>
     <button class="btn" id="exportBtn" title="Salvar cópia de segurança (arquivo)">💾</button>
@@ -398,9 +430,12 @@ body.viewing .viewbar{display:flex}
     <span class="status" id="status">salvo ✓</span>
     <button class="btn chip wait" id="cloudChip" title="Este aparelho está na nuvem?">☁️ conectando…</button>
   </div>
-  <div class="grp">
+  <div class="grp" data-t="Compartilhar">
     <button class="btn" id="shareBtn" title="Deixar outras pessoas verem este caderno com um código">🤝 Compartilhar</button>
     <button class="btn" id="watchBtn" title="Ver o caderno que alguém compartilhou com você">👀 Ver caderno</button>
+  </div>
+  <div class="grp">
+    <button class="btn tb-hide-btn" id="tbHide" title="Esconder as ferramentas"><span class="ic-side">« esconder</span><span class="ic-top">▲</span></button>
   </div>
 </div>
 
@@ -568,6 +603,14 @@ function fit() {
   $('#scaler').style.transform = `scale(${scale})`;
 }
 window.addEventListener('resize', fit);
+function setToolbarHidden(h) {
+  document.body.classList.toggle('tb-hide', h);
+  try { localStorage.setItem('caderno-tb-hide', h ? '1' : ''); } catch (e) {}
+  requestAnimationFrame(fit);
+}
+try { if (localStorage.getItem('caderno-tb-hide')) document.body.classList.add('tb-hide'); } catch (e) {}
+$('#tbHide').addEventListener('click', () => setToolbarHidden(true));
+$('#tbShow').addEventListener('click', () => setToolbarHidden(false));
 
 (function buildSpiral() {
   const s = $('#spiral');
