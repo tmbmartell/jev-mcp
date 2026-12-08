@@ -227,6 +227,8 @@ select.btn{padding:0 6px}
   box-shadow:0 18px 40px rgba(0,0,0,.5), inset 0 0 0 10px rgba(0,0,0,.07);
   display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:2;
 }
+.cover .art{width:70%;margin:-30px 0 6px;filter:drop-shadow(0 6px 8px rgba(0,0,0,.28));pointer-events:none}
+.cover .art svg{display:block;width:100%;height:auto}
 .cover .label{
   background:var(--paper);padding:26px 36px 22px;border-radius:10px;min-width:62%;text-align:center;
   box-shadow:0 4px 10px rgba(0,0,0,.3);transform:rotate(-1.5deg);border:2px solid #e8dcc4;
@@ -353,6 +355,14 @@ body.tb-hide:not(.viewing) #tbShow{display:inline-flex}
 @media (max-width: 899px){
   .tb-hide-btn{order:99}
 }
+/* novidades */
+.news-list{margin:4px 0 10px;padding-left:4px;list-style:none}
+.news-list li{font-size:17px;line-height:32px}
+.news-ver{font-size:14px;opacity:.65;margin:-6px 0 6px}
+.news-how{background:rgba(255,231,168,.45);border-radius:10px;padding:8px 12px;margin-top:6px}
+.news-how > b{display:block;font-size:18px}
+.news-how ol{margin:2px 0 0;padding-left:20px;font-size:16px;line-height:28px}
+kbd{font-family:ui-monospace,Menlo,monospace;font-size:13px;background:var(--white);border:1px solid #c9b9a0;border-bottom-width:2px;border-radius:5px;padding:0 5px}
 </style>
 </head>
 <body>
@@ -435,6 +445,7 @@ body.tb-hide:not(.viewing) #tbShow{display:inline-flex}
     <button class="btn" id="watchBtn" title="Ver o caderno que alguém compartilhou com você">👀 Ver caderno</button>
   </div>
   <div class="grp">
+    <button class="btn" id="newsBtn" title="O que mudou no caderno e como atualizar">✨ Novidades</button>
     <button class="btn tb-hide-btn" id="tbHide" title="Esconder as ferramentas"><span class="ic-side">« esconder</span><span class="ic-top">▲</span></button>
   </div>
 </div>
@@ -489,6 +500,34 @@ body.tb-hide:not(.viewing) #tbShow{display:inline-flex}
       <button class="btn" id="cmMerge" title="Trazer para cá páginas de uma cópia 💾 feita em outro aparelho">📥 Juntar uma cópia</button>
       <button class="btn on" id="cmClose">Entendi</button>
     </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="newsModal">
+  <div class="modal" style="width:500px;max-height:calc(100vh - 32px);overflow:auto">
+    <h3>✨ O caderno ganhou novidades!</h3>
+    <p class="news-ver" id="newsVer"></p>
+    <ul class="news-list">
+      <li>🌈 <b>Capa nova</b> com arco-íris, estrelinha e amigos</li>
+      <li>🧰 <b>Ferramentas na lateral</b> no computador, com botão <i>« esconder</i></li>
+      <li>🤝 <b>Compartilhar</b> seu caderno com um código: a pessoa só vê, ao vivo</li>
+      <li>👀 <b>Ver caderno</b> de alguém que te passou um código</li>
+      <li>☁️ <b>Tudo sincroniza sozinho</b> entre celular e computador</li>
+      <li>🖍️ Marca-texto, tamanho e tipos de letra consertados</li>
+      <li>📝 Lembretes e ⭐ figurinhas funcionando de novo</li>
+    </ul>
+    <div class="news-how">
+      <b>🔄 Como pegar sempre a versão mais nova</b>
+      <ol>
+        <li><b>Computador:</b> aperte <kbd>F5</kbd> (ou <kbd>Ctrl</kbd>+<kbd>R</kbd>; no Mac <kbd>⌘</kbd>+<kbd>R</kbd>)</li>
+        <li><b>Celular:</b> puxe a página pra baixo, ou feche a aba e abra de novo</li>
+        <li><b>Atalho na tela inicial:</b> feche o app de vez (arraste pra cima) e abra de novo</li>
+        <li><b>Use sempre o link</b> abaixo. Arquivo baixado no computador fica parado no tempo e não recebe novidades.</li>
+      </ol>
+      <div class="linkbox"><input id="newsLink" readonly><button class="btn" id="newsCopy">Copiar</button></div>
+    </div>
+    <p style="margin-top:8px;font-size:14px">Suas anotações não mudam com as atualizações: só o caderno fica mais bonito. 😉 Esta janela pode ser aberta de novo no botão ✨ Novidades.</p>
+    <div class="acts"><button class="btn on" id="newsOk">Entendi ✨</button></div>
   </div>
 </div>
 
@@ -593,6 +632,39 @@ function toast(msg, ms = 2600) {
   clearTimeout(t._t); t._t = setTimeout(() => t.classList.remove('show'), ms);
 }
 
+/* ---------- novidades (aparece 1x por aparelho a cada versão nova) ---------- */
+const APP_VERSION = '2026-12-08';
+const News = {
+  key: 'caderno-novidades-vista',
+  open() {
+    const [y, m, d] = APP_VERSION.split('-');
+    $('#newsVer').textContent = 'versão de ' + d + '/' + m + '/' + y;
+    $('#newsLink').value = (typeof ARTIFACT_URL !== 'undefined') ? ARTIFACT_URL : location.href;
+    $('#newsModal').classList.add('open');
+    try { localStorage.setItem(this.key, APP_VERSION); } catch (e) {}
+  },
+  auto() {
+    let seenV = null;
+    try { seenV = localStorage.getItem(this.key); } catch (e) { return; }
+    if (seenV === APP_VERSION || viewing) return;
+    // espera as outras janelas fecharem (não empilha avisos)
+    setTimeout(() => {
+      const t = setInterval(() => {
+        if (document.querySelector('.modal-bg.open')) return;
+        clearInterval(t);
+        if (!viewing) this.open();
+      }, 700);
+    }, 1200);
+  }
+};
+$('#newsBtn').addEventListener('click', () => News.open());
+$('#newsOk').addEventListener('click', () => $('#newsModal').classList.remove('open'));
+$('#newsCopy').addEventListener('click', async () => {
+  const inp = $('#newsLink');
+  try { await navigator.clipboard.writeText(inp.value); toast('Link copiado! 📋'); }
+  catch (e) { inp.select(); document.execCommand('copy'); toast('Link copiado! 📋'); }
+});
+
 /* ---------- escala p/ caber na tela ---------- */
 let scale = 1;
 function fit() {
@@ -671,6 +743,7 @@ function safeUrl(u) { return /^https?:\/\//i.test(u || '') ? u : ''; }
 function safeImg(u) { return /^(data:image\/|\/_blob\/|https:\/\/)/i.test(u || '') ? u : ''; }
 
 /* ---------- capa ---------- */
+const COVER_ART = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 290" role="img" aria-label="Ilustração: arco-íris com estrela sorridente, caneca de café, lápis e coração"><g stroke-linecap="round" stroke-linejoin="round"><path d="M58 236 A142 142 0 0 1 342 236" fill="none" stroke="#fffdf6" stroke-width="104"/><path d="M60 236 A140 140 0 0 1 340 236" fill="none" stroke="#ff7b7b" stroke-width="20"/><path d="M80 236 A120 120 0 0 1 320 236" fill="none" stroke="#ffb35c" stroke-width="20"/><path d="M100 236 A100 100 0 0 1 300 236" fill="none" stroke="#ffe36e" stroke-width="20"/><path d="M120 236 A80 80 0 0 1 280 236" fill="none" stroke="#7fd8a6" stroke-width="20"/><path d="M140 236 A60 60 0 0 1 260 236" fill="none" stroke="#7db7ff" stroke-width="20"/><path d="M50 236 A150 150 0 0 1 350 236" fill="none" stroke="#3b2f2a" stroke-width="3"/><path d="M150 236 A50 50 0 0 1 250 236" fill="none" stroke="#3b2f2a" stroke-width="3"/><circle cx="78" cy="240" r="32" fill="#fffdf6"/><circle cx="54" cy="230" r="28" fill="#fffdf6"/><circle cx="32" cy="242" r="26" fill="#fffdf6"/><circle cx="56" cy="250" r="28" fill="#fffdf6"/><circle cx="98" cy="248" r="24" fill="#fffdf6"/><circle cx="78" cy="240" r="26" fill="#ffffff" stroke="#3b2f2a" stroke-width="3"/><circle cx="54" cy="230" r="22" fill="#ffffff" stroke="#3b2f2a" stroke-width="3"/><circle cx="32" cy="242" r="20" fill="#ffffff" stroke="#3b2f2a" stroke-width="3"/><circle cx="56" cy="250" r="22" fill="#ffffff" stroke="#3b2f2a" stroke-width="3"/><circle cx="98" cy="248" r="18" fill="#ffffff" stroke="#3b2f2a" stroke-width="3"/><circle cx="78" cy="240" r="23.5" fill="#ffffff"/><circle cx="54" cy="230" r="19.5" fill="#ffffff"/><circle cx="32" cy="242" r="17.5" fill="#ffffff"/><circle cx="56" cy="250" r="19.5" fill="#ffffff"/><circle cx="98" cy="248" r="15.5" fill="#ffffff"/><circle cx="322" cy="240" r="32" fill="#fffdf6"/><circle cx="346" cy="230" r="28" fill="#fffdf6"/><circle cx="368" cy="242" r="26" fill="#fffdf6"/><circle cx="344" cy="250" r="28" fill="#fffdf6"/><circle cx="302" cy="248" r="24" fill="#fffdf6"/><circle cx="322" cy="240" r="26" fill="#ffffff" stroke="#3b2f2a" stroke-width="3"/><circle cx="346" cy="230" r="22" fill="#ffffff" stroke="#3b2f2a" stroke-width="3"/><circle cx="368" cy="242" r="20" fill="#ffffff" stroke="#3b2f2a" stroke-width="3"/><circle cx="344" cy="250" r="22" fill="#ffffff" stroke="#3b2f2a" stroke-width="3"/><circle cx="302" cy="248" r="18" fill="#ffffff" stroke="#3b2f2a" stroke-width="3"/><circle cx="322" cy="240" r="23.5" fill="#ffffff"/><circle cx="346" cy="230" r="19.5" fill="#ffffff"/><circle cx="368" cy="242" r="17.5" fill="#ffffff"/><circle cx="344" cy="250" r="19.5" fill="#ffffff"/><circle cx="302" cy="248" r="15.5" fill="#ffffff"/><circle cx="58" cy="244" r="2.6" fill="#3b2f2a"/><circle cx="74" cy="244" r="2.6" fill="#3b2f2a"/><path d="M61 251 Q66 256 71 251" fill="none" stroke="#3b2f2a" stroke-width="2.4"/><circle cx="51" cy="250" r="3.5" fill="#ffb3c7"/><circle cx="81" cy="250" r="3.5" fill="#ffb3c7"/><circle cx="326" cy="244" r="2.6" fill="#3b2f2a"/><circle cx="342" cy="244" r="2.6" fill="#3b2f2a"/><path d="M329 251 Q334 256 339 251" fill="none" stroke="#3b2f2a" stroke-width="2.4"/><circle cx="319" cy="250" r="3.5" fill="#ffb3c7"/><circle cx="349" cy="250" r="3.5" fill="#ffb3c7"/><path d="M200.0,24.0 L212.9,52.2 L243.7,55.8 L220.9,76.8 L227.0,107.2 L200.0,92.0 L173.0,107.2 L179.1,76.8 L156.3,55.8 L187.1,52.2Z" fill="#fffdf6" stroke="#fffdf6" stroke-width="16"/><path d="M200.0,24.0 L212.9,52.2 L243.7,55.8 L220.9,76.8 L227.0,107.2 L200.0,92.0 L173.0,107.2 L179.1,76.8 L156.3,55.8 L187.1,52.2Z" fill="#ffd43b" stroke="#3b2f2a" stroke-width="3.2"/><path d="M188 68 q3 -6 6 0" fill="none" stroke="#3b2f2a" stroke-width="3"/><path d="M206 68 q3 -6 6 0" fill="none" stroke="#3b2f2a" stroke-width="3"/><path d="M191 77 Q200 88 209 77 Z" fill="#c0392b" stroke="#3b2f2a" stroke-width="2.6"/><circle cx="182" cy="79" r="4.5" fill="#ff9fb5"/><circle cx="218" cy="79" r="4.5" fill="#ff9fb5"/><g transform="rotate(-10 58 92)"><rect x="28" y="66" width="60" height="62" rx="10" fill="#fffdf6" stroke="#fffdf6" stroke-width="16"/><path d="M84 82 c22 -2 22 30 0 28" fill="none" stroke="#fffdf6" stroke-width="22"/><path d="M84 82 c22 -2 22 30 0 28" fill="none" stroke="#3b2f2a" stroke-width="12"/><path d="M84 82 c22 -2 22 30 0 28" fill="none" stroke="#ff8fab" stroke-width="6"/><rect x="28" y="66" width="56" height="62" rx="10" fill="#ff8fab" stroke="#3b2f2a" stroke-width="3.2"/><ellipse cx="56" cy="66" rx="28" ry="6" fill="#8a5a3c" stroke="#3b2f2a" stroke-width="3"/><circle cx="46" cy="98" r="2.8" fill="#3b2f2a"/><circle cx="66" cy="98" r="2.8" fill="#3b2f2a"/><path d="M51 106 Q56 112 61 106" fill="none" stroke="#3b2f2a" stroke-width="2.6"/><circle cx="39" cy="105" r="4" fill="#ffd1dc"/><circle cx="73" cy="105" r="4" fill="#ffd1dc"/><path d="M44 54 q-6 -8 0 -16 q6 -8 0 -16" fill="none" stroke="#fffdf6" stroke-width="4" opacity=".9"/><path d="M56 54 q-6 -8 0 -16 q6 -8 0 -16" fill="none" stroke="#fffdf6" stroke-width="4" opacity=".9"/><path d="M68 54 q-6 -8 0 -16 q6 -8 0 -16" fill="none" stroke="#fffdf6" stroke-width="4" opacity=".9"/></g><g transform="rotate(35 338 86)"><path d="M324 28 h28 v86 l-14 26 l-14 -26 z" fill="#fffdf6" stroke="#fffdf6" stroke-width="16"/><rect x="324" y="28" width="28" height="14" rx="4" fill="#ff9fb5" stroke="#3b2f2a" stroke-width="3"/><rect x="324" y="42" width="28" height="8" fill="#c9c9d6" stroke="#3b2f2a" stroke-width="3"/><rect x="324" y="50" width="28" height="64" fill="#ffcf3f" stroke="#3b2f2a" stroke-width="3"/><path d="M324 114 l14 26 l14 -26 z" fill="#f6d7b0" stroke="#3b2f2a" stroke-width="3"/><path d="M333 131 l5 9 l5 -9 z" fill="#3b2f2a"/><circle cx="332" cy="74" r="2.6" fill="#3b2f2a"/><circle cx="344" cy="74" r="2.6" fill="#3b2f2a"/><path d="M333 82 Q338 88 343 82" fill="none" stroke="#3b2f2a" stroke-width="2.4"/></g><path d="M300 140 q-12 10 -2 18 q10 8 -4 16" fill="none" stroke="#fffdf6" stroke-width="3.5" stroke-dasharray="1 7"/><g transform="rotate(-14 128 40)"><path d="M128 54 C102 36 114 16 128 30 C142 16 154 36 128 54Z" fill="#fffdf6" stroke="#fffdf6" stroke-width="12"/><path d="M128 54 C102 36 114 16 128 30 C142 16 154 36 128 54Z" fill="#ff5c7c" stroke="#3b2f2a" stroke-width="3"/><path d="M118 32 q3 -4 7 -3" fill="none" stroke="#fff" stroke-width="3"/></g><path d="M262,19 Q264.34,29.66 275,32 Q264.34,34.34 262,45 Q259.66,34.34 249,32 Q259.66,29.66 262,19Z" fill="#fffdf6"/><path d="M150,109 Q151.62,116.38 159,118 Q151.62,119.62 150,127 Q148.38,119.62 141,118 Q148.38,116.38 150,109Z" fill="#fffdf6"/><path d="M250,120 Q251.44,126.56 258,128 Q251.44,129.44 250,136 Q248.56,129.44 242,128 Q248.56,126.56 250,120Z" fill="#ffe36e"/><path d="M28,160 Q29.8,168.2 38,170 Q29.8,171.8 28,180 Q26.2,171.8 18,170 Q26.2,168.2 28,160Z" fill="#fffdf6"/><path d="M372,161 Q373.62,168.38 381,170 Q373.62,171.62 372,179 Q370.38,171.62 363,170 Q370.38,168.38 372,161Z" fill="#ffe36e"/><path d="M108,163 Q109.26,168.74 115,170 Q109.26,171.26 108,177 Q106.74,171.26 101,170 Q106.74,168.74 108,163Z" fill="#fffdf6"/><path d="M296,184 Q297.08,188.92 302,190 Q297.08,191.08 296,196 Q294.92,191.08 290,190 Q294.92,188.92 296,184Z" fill="#fffdf6"/><circle cx="240" cy="60" r="3" fill="#fffdf6" opacity=".9"/><circle cx="165" cy="30" r="3" fill="#fffdf6" opacity=".9"/><circle cx="95" cy="130" r="3" fill="#fffdf6" opacity=".9"/><circle cx="380" cy="30" r="3" fill="#fffdf6" opacity=".9"/><circle cx="20" cy="30" r="3" fill="#fffdf6" opacity=".9"/></g></svg>';
 function buildCover(interactive) {
   const S = SRC();
   const c = document.createElement('div');
@@ -678,6 +751,7 @@ function buildCover(interactive) {
   c.style.setProperty('--cover', /^#[0-9a-f]{3,8}$/i.test(S.coverColor || '') ? S.coverColor : '#2f5d50');
   c.innerHTML = `
     <div class="band"></div>
+    <div class="art">${COVER_ART}</div>
     <div class="label">
       <div class="ctitle" ${interactive ? 'contenteditable spellcheck="false"' : ''}>${escapeHtml(S.title)}</div>
       <div class="csub" ${interactive ? 'contenteditable spellcheck="false"' : ''}>${escapeHtml(S.subtitle)}</div>
@@ -1289,7 +1363,7 @@ document.addEventListener('keydown', e => {
   if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goTo(SRC().current - 1); }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save(); toast('Salvo ✓'); }
   if (e.key === 'Escape') {
-    closeDrawer(); $('#cloudModal').classList.remove('open'); $('#shareModal').classList.remove('open'); $('#watchModal').classList.remove('open'); $('#linkModal').classList.remove('open'); closeMenus(); selectItem(null);
+    closeDrawer(); $('#cloudModal').classList.remove('open'); $('#shareModal').classList.remove('open'); $('#newsModal').classList.remove('open'); $('#watchModal').classList.remove('open'); $('#linkModal').classList.remove('open'); closeMenus(); selectItem(null);
     if (marker) { setMarker(null); toast('Marca-texto desligado'); }
   }
   if (e.key === 'Delete' && (document.activeElement === document.body || !document.activeElement)) {
@@ -1903,6 +1977,7 @@ $('#vbJump').onchange = e => goTo(+e.target.value);
   fit(); render();
   await Cloud.start(hasLocal);
   Share.fromHash();
+  News.auto();
 })();
 window.addEventListener('hashchange', () => Share.fromHash());
 </script>
